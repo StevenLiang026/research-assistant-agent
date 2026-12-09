@@ -29,6 +29,7 @@ README = (
 NEXT_LINE = 5  # the line where text appended to README starts
 OPENS = "测试集共打开 <!-- num:test_set.opens -->{n}<!-- /num --> 次。\n"
 NOT_IGNORED = {"ignored": lambda path: False}  # tmp_path is no repository: say so instead of asking git
+ZH = "README.zh-CN.md"  # the Chinese full text beside the English front page (numbers.READMES, 2026-12)
 
 
 def make_repo(root: Path, readme: str, *, report: dict | None = VALUES, opens: int | None = None) -> Path:
@@ -43,6 +44,13 @@ def make_repo(root: Path, readme: str, *, report: dict | None = VALUES, opens: i
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text("".join(json.dumps({"milestone": f"M{i + 3}"}) + "\n" for i in range(opens)),
                        encoding="utf-8")
+    return root
+
+
+def both(root: Path, english: str, chinese: str, **kwargs) -> Path:
+    """make_repo with english as README.md, and chinese as README.zh-CN.md."""
+    make_repo(root, english, **kwargs)
+    (root / ZH).write_text(chinese, encoding="utf-8")
     return root
 
 
@@ -178,24 +186,24 @@ def test_write_numbers_refuses_sources_outside_the_repository_or_ignored_by_git(
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_the_command_line_asks_git_and_prints_each_problem(tmp_path, monkeypatch, capsys):
-    root = make_repo(tmp_path, README.replace(" 61.3% ", "61.4%"))
+    root = both(tmp_path, README.replace(" 61.3% ", "61.4%"), README)  # both READMEs are checked by default
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     monkeypatch.chdir(root)
     assert cli.main([]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "README.md:3: test.ft.success is '61.4%', the report says '61.3%'"
     assert out[1:] == [f"{path} is not tracked by git: add it, or a clean checkout fails this check"
-                       for path in ("results/numbers.json", SOURCE)]
+                       for path in ("results/numbers.json", SOURCE, "README.md", ZH)]
     (root / "README.md").write_text(README, encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "results"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "results", "README.md", ZH], check=True)
     assert cli.main([]) == 0 and capsys.readouterr().out == ""
 
 
 # the access logs (data/eval) and the per-item results among the report's sources (results/dev-*.json and
 # others): data the public copy leaves out (tests/conftest.py), which has a check of its own
 @pytest.mark.needs_data("data/eval", "results/dev-ft.json")
-def test_the_repositorys_own_readme_passes():
-    assert numbers.check(root=REPO, tracked=lambda paths: numbers.git_tracked(paths, REPO)) == []
+def test_the_repositorys_own_readmes_pass():
+    assert numbers.check_readmes(root=REPO, tracked=lambda paths: numbers.git_tracked(paths, REPO)) == []
 
 
 # ---- M7: the second family of test sets has its own count, test_set_v2.opens (docs/m7-计划.md WP-I 7) ------
@@ -264,3 +272,59 @@ def test_the_v2_access_log_must_be_tracked_once_opened_and_an_unreadable_one_is_
     (root / V2_LOG).write_text("not json\n", encoding="utf-8")
     found = problems(root)
     assert len(found) == 1 and found[0].startswith(f"{V2_LOG}: unreadable access log")
+
+
+# ---- 2026-12: two READMEs, the English front page and the Chinese full text (numbers.READMES) -------------
+
+def test_the_readmes_are_the_english_front_page_and_the_chinese_full_text():
+    assert [path.as_posix() for path in numbers.READMES] == ["README.md", ZH]
+    assert numbers.check_readmes.__defaults__[0] == numbers.READMES
+
+
+def test_each_readme_is_checked_and_a_problem_names_its_file(tmp_path):
+    root = both(tmp_path, README, README)
+    assert numbers.check_readmes(root=root) == []
+    (root / ZH).write_text(README.replace(" 61.3% ", "61.4%"), encoding="utf-8")
+    wrong = f"{ZH}:3: test.ft.success is '61.4%', the report says '61.3%'"
+    assert numbers.check_readmes(root=root) == [wrong]
+
+
+def test_a_readme_that_is_missing_is_a_problem_line_not_a_crash(tmp_path):
+    assert numbers.check_readmes(root=make_repo(tmp_path, README)) == [f"{ZH}: no such file"]
+
+
+def test_each_readme_must_state_both_opening_counts(tmp_path):
+    root = both(tmp_path, OPENS.format(n=3) + V2_OPENS.format(n=1), OPENS.format(n=3), report=None, opens=3)
+    v2_opens(root, 1)
+    expected = (f"{ZH}: the v2 test set was opened 1 time(s) (access log {V2_LOG}); state it as "
+                "<!-- num:test_set_v2.opens -->1<!-- /num -->")
+    assert numbers.check_readmes(root=root) == [expected]
+
+
+def test_a_problem_the_readmes_share_is_listed_once(tmp_path):
+    root = both(tmp_path, README, README)
+    (root / SOURCE).write_text('{"success": 0.700}\n', encoding="utf-8")
+    assert numbers.check_readmes(root=root) == [
+        f"results/numbers.json: source {SOURCE} changed since the report was built; build it again"]
+
+
+def test_with_tracked_each_readme_must_be_in_git_as_well(tmp_path):
+    root = both(tmp_path, README, README)
+    everything = {"README.md", ZH, "results/numbers.json", SOURCE}
+    assert numbers.check_readmes(root=root, tracked=lambda paths: set(paths) & everything) == []
+    untracked = "is not tracked by git: add it, or a clean checkout fails this check"
+    assert numbers.check_readmes(root=root, tracked=lambda paths: set(paths) & (everything - {ZH})) == [
+        f"{ZH} {untracked}"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_the_command_line_checks_each_readme_it_is_given(tmp_path, monkeypatch, capsys):
+    root = both(tmp_path, README.replace(" 61.3% ", "61.0%"), README.replace(" 61.3% ", "61.4%"))
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "README.md", ZH, "results"], check=True)
+    monkeypatch.chdir(root)
+    english = "README.md:3: test.ft.success is '61.0%', the report says '61.3%'"
+    chinese = f"{ZH}:3: test.ft.success is '61.4%', the report says '61.3%'"
+    assert cli.main(["--readme", "README.md"]) == 1 and capsys.readouterr().out.splitlines() == [english]
+    assert cli.main(["--readme", "README.md", "--readme", ZH]) == 1
+    assert capsys.readouterr().out.splitlines() == [english, chinese]

@@ -27,6 +27,11 @@ the hashes hold on every checkout. check() returns one line per problem:
 
 Markers inside code (fenced blocks and code spans) only show the syntax and are not read. Keys of the report
 that README.md does not quote are no problem, and whitespace just inside a marker block is ignored.
+
+Since 2026-12 the project has two READMEs (READMES): the English front page, README.md, and the Chinese full
+text, README.zh-CN.md. check_readmes() runs check() on each of them, so that each must quote the report's
+values and state both opening counts; each must exist and, with tracked, be in git's index; a problem the two
+share (the report's, an access log's, a path git does not track) is listed once.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ from pathlib import Path
 from .lock import TEST_ACCESS_LOG, TEST_ACCESS_LOG_V2, JsonlError, read_jsonl, sha256_of
 
 README = Path("README.md")
+READMES = (README, Path("README.zh-CN.md"))  # the English front page and the Chinese full text (2026-12)
 NUMBERS = Path("results/numbers.json")
 TEST_SET_OPENS = "test_set.opens"  # the keys whose values come from an access log, not from the report:
 TEST_SET_V2_OPENS = "test_set_v2.opens"  # the first family's opens and the second's (module docstring)
@@ -212,3 +218,24 @@ def check(readme: str | Path = README, numbers: str | Path = NUMBERS,
         problems += [f"{path} is not tracked by git: add it, or a clean checkout fails this check"
                      for path in must_track if path not in known]
     return problems
+
+
+def check_readmes(readmes: Iterable[str | Path] = READMES, numbers: str | Path = NUMBERS,
+                  access_log: str | Path = TEST_ACCESS_LOG, *, access_log_v2: str | Path = TEST_ACCESS_LOG_V2,
+                  root: str | Path = ".", tracked: Tracked | None = None) -> list[str]:
+    """check() for each README of readmes, each of which must exist and, with tracked, be in git's index; a
+    problem two READMEs share is listed once (module docstring); [] when none."""
+    root = Path(root)
+    problems, present = [], []
+    for readme in map(Path, readmes):
+        if not (root / readme).is_file():
+            problems.append(f"{readme.as_posix()}: no such file")
+            continue
+        present.append(readme.as_posix())
+        problems += check(readme, numbers, access_log, access_log_v2=access_log_v2, root=root,
+                          tracked=tracked)
+    if tracked is not None and present:
+        known = tracked(present)
+        problems += [f"{path} is not tracked by git: add it, or a clean checkout fails this check"
+                     for path in present if path not in known]
+    return list(dict.fromkeys(problems))

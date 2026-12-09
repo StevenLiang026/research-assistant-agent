@@ -1,5 +1,5 @@
-"""Build results/numbers.json, the numbers README.md quotes, from the registered result files: the only writer
-of that file (research_agent.eval.report; docs/plan.md, 数字对账).
+"""Build results/numbers.json, the numbers the READMEs quote, from the registered result files: the only
+writer of that file (research_agent.eval.report; docs/plan.md, 数字对账).
 
     .venv/Scripts/python.exe scripts/build_report.py [--check]
 
@@ -10,8 +10,8 @@ routing configuration, fault table and ACEBench results, and M8's checkpoint dec
 results/numbers.json is written with the SHA-256 of each (research_agent.eval.numbers.write_numbers, which
 refuses a source git ignores, since a clean checkout would not have it). The numbers depend on those files
 alone, so rebuilding from the same files gives the same bytes; scripts/score.py --numbers runs the same build
-after writing its summary. README.md's marker blocks are then checked by scripts/check_readme_numbers.py (the
-pre-commit hook).
+after writing its summary. The marker blocks of both READMEs (README.md, README.zh-CN.md) are then checked by
+scripts/check_readme_numbers.py (the pre-commit hook).
 
 --check builds the same numbers without writing anything and compares them with results/numbers.json byte for
 byte: a result changed or added since the last build shows as a difference.
